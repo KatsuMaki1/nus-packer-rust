@@ -1,0 +1,6 @@
+[build]
+# Le dossier de compilation est gros : il va sur F.
+target-dir = "F:/Rust/nus-packer-build"
+# Un seul .exe, sans avoir à installer les bibliothèques de Visual C++.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
