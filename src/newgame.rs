@@ -122,7 +122,7 @@ fn meta_xml(title_id: &str, group: &str, code: &str, name: &str, publisher: &str
 /// Place que prend le programme dans la mémoire de code de la console (ses sections sont compressées dans le fichier).
 pub fn code_size(path: &Path) -> Res<u64> {
     let d = at(fs::read(path), path)?;
-    let bad = || format!("Ce n'est pas un programme Wii U (.rpx) : {}", path.display());
+    let bad = || format!("This is not a Wii U program (.rpx): {}", path.display());
     let be = |pos: usize, n: usize| d.get(pos..pos.checked_add(n)?).map(|b| b.iter().fold(0usize, |a, &c| a << 8 | c as usize));
     if d.len() < 0x34 || !d.starts_with(b"\x7fELF\x01\x02") || d[7..9] != [0xCA, 0xFE] { return Err(bad()); }
     let sections = || -> Option<u64> {
@@ -149,7 +149,7 @@ pub fn title_id_of(name: &str, wanted: Option<&str>) -> Res<String> {
     let Some(w) = wanted.filter(|w| !w.trim().is_empty()) else { return Ok(own_id(name)) };
     let t: String = w.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>().to_uppercase();
     if t.len() != 16 || !t.starts_with("00050000") || !t.bytes().all(|c| c.is_ascii_hexdigit()) {
-        return Err("Un title ID ressemble à 00050000-1xxxxxxx.".into());
+        return Err("A title ID looks like 00050000-1xxxxxxx.".into());
     }
     Ok(t)
 }
@@ -174,7 +174,7 @@ impl Pic {
         let mut im = RgbaImage::from_pixel(w, h, if self == Pic::Logo { Rgba([0; 4]) } else { DARK });
         let Some(path) = path else { return Ok(im) };
         let reader = at(at(image::ImageReader::open(path), path)?.with_guessed_format(), path)?;
-        let mut p = reader.decode().map_err(|e| format!("Image illisible : {} ({e})", path.display()))?.into_rgba8();
+        let mut p = reader.decode().map_err(|e| format!("Unreadable picture: {} ({e})", path.display()))?.into_rgba8();
         // Couleurs multipliées par la transparence pendant la mise à l'échelle, sinon les bords bavent.
         for c in p.pixels_mut() { for i in 0..3 { c[i] = ((c[i] as u32 * c[3] as u32 + 127) / 255) as u8; } }
         let (pw, ph) = (p.width() as f64, p.height() as f64);
@@ -244,7 +244,7 @@ pub fn sound(path: Option<&Path>) -> Res<Vec<u8>> {
     if let Some(p) = path {
         let d = at(fs::read(p), p)?;
         if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("btsnd")) { return Ok(d); }
-        pcm = wav(&d).ok_or("Le son de démarrage doit être un WAV de 48000 Hz, stéréo, 16 bits (ou un .btsnd).")?.to_vec();
+        pcm = wav(&d).ok_or("The boot sound has to be a WAV of 48000 Hz, stereo, 16 bits (or a .btsnd).")?.to_vec();
         for s in pcm.chunks_exact_mut(2) { s.swap(0, 1); }
     }
     let mut out = 2u32.to_be_bytes().to_vec();
@@ -271,11 +271,11 @@ impl NewGame {
     pub fn make(&self, out: &Path) -> Res<u64> {
         let out = at(std::path::absolute(out), out)?;
         let (name, publisher) = (self.name.trim(), if self.publisher.trim().is_empty() { "Homebrew" } else { self.publisher.trim() });
-        if name.is_empty() { return Err("Il faut un nom au jeu.".into()); }
-        if name.chars().chain(publisher.chars()).any(|c| c < ' ') { return Err("Le nom et le créateur tiennent sur une ligne chacun.".into()); }
+        if name.is_empty() { return Err("The game needs a name.".into()); }
+        if name.chars().chain(publisher.chars()).any(|c| c < ' ') { return Err("The name and the maker are one line each.".into()); }
         let title_id = title_id_of(name, self.title_id.as_deref())?;
         must_be_free(&out)?;
-        if self.content.as_ref().is_some_and(|c| inside(&out, c)) { return Err("Le nouveau dossier ne peut pas être dans le dossier des fichiers.".into()); }
+        if self.content.as_ref().is_some_and(|c| inside(&out, c)) { return Err("The new folder can't be inside the folder with files.".into()); }
         let room = ((code_size(&self.rpx)? * 5 / 4).div_ceil(0x100_0000) * 0x100_0000).clamp(0x0200_0000, 0x0E00_0000) as u32;
         let was = out.is_dir();
         let result = self.fill(&out, name, publisher, &title_id, room);

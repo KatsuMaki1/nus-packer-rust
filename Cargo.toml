@@ -2,7 +2,7 @@
 name = "nus-packer"
 version = "1.0.0"
 edition = "2021"
-description = "Rend tes propres jeux Wii U installables"
+description = "Makes your own Wii U games installable"
 default-run = "nus-packer"
 
 [dependencies]

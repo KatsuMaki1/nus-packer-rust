@@ -46,7 +46,7 @@ impl Job {
     }
     fn tick(&self, n: u64) -> Res<()> {
         self.done.fetch_add(n, Relaxed);
-        if self.cancel.load(Relaxed) { Err("Arrêté.".into()) } else { Ok(()) }
+        if self.cancel.load(Relaxed) { Err("Stopped.".into()) } else { Ok(()) }
     }
     /// Avancement de la phase en cours, de 0 à 1.
     pub fn fraction(&self) -> f32 {
@@ -61,7 +61,7 @@ fn encrypt(aes: &Aes128, iv: Key, b: &mut [u8]) {
 
 fn decrypt(aes: &Aes128, iv: Key, b: &mut [u8]) -> Res<()> {
     cbc::Decryptor::inner_iv_init(aes.clone(), &iv.into()).decrypt_padded_mut::<NoPadding>(b).map(drop)
-        .map_err(|_| "Le paquet n'est pas bon : taille d'une partie".into())
+        .map_err(|_| "The package is not right: size of a part".into())
 }
 
 fn iv_of(b: &[u8]) -> Key {
@@ -76,14 +76,14 @@ fn sha256(b: &[u8]) -> [u8; 32] { Sha256::digest(b).into() }
 
 fn random<const N: usize>() -> Res<[u8; N]> {
     let mut b = [0; N];
-    getrandom::getrandom(&mut b).map_err(|e| format!("Pas de nombres aléatoires : {e}"))?;
+    getrandom::getrandom(&mut b).map_err(|e| format!("No random numbers: {e}"))?;
     Ok(b)
 }
 
 pub fn key_of(s: &str) -> Res<Key> {
     let s: Vec<u8> = s.trim_start_matches('\u{feff}').bytes().filter(|c| !c.is_ascii_whitespace()).collect();
     if s.len() != 32 || !s.iter().all(u8::is_ascii_hexdigit) {
-        return Err("Ce n'est pas une common key : elle a 32 caractères, 0-9 et A-F.".into());
+        return Err("This is not a common key: it has 32 characters, 0-9 and A-F.".into());
     }
     let s = String::from_utf8(s).unwrap();
     Ok(std::array::from_fn(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).unwrap()))
@@ -132,7 +132,7 @@ fn walk(path: PathBuf, rel: String, up: usize, out: &mut Vec<Entry>) -> Res<()> 
     let mut kids = vec![];
     for e in at(fs::read_dir(&path), &path)? {
         let p = at(e, &path)?.path();
-        let name = p.file_name().unwrap().to_str().ok_or_else(|| format!("Nom illisible : {}", p.display()))?.to_string();
+        let name = p.file_name().unwrap().to_str().ok_or_else(|| format!("Unreadable name: {}", p.display()))?.to_string();
         let m = at(fs::metadata(&p), &p)?;
         kids.push((m.is_dir(), name.to_uppercase(), name, p, m.len()));
     }
@@ -187,39 +187,39 @@ fn read_xml(p: &Path) -> Res<String> { at(fs::read_to_string(p), p) }
 fn look(folder: &Path, entries: &[Entry]) -> Res<(Info, String)> {
     for d in ["code", "content", "meta"] {
         if !entries.iter().any(|e| e.dir && e.rel == d) {
-            return Err(format!("Il faut code, content et meta dans le dossier, chacun avec quelque chose dedans. Vide ou absent : {d}"));
+            return Err(format!("The folder needs code, content and meta, each with something in it. Empty or missing: {d}"));
         }
     }
     for n in ["code/app.xml", "code/cos.xml", "meta/meta.xml"] {
-        if !entries.iter().any(|e| !e.dir && e.rel == n) { return Err(format!("Il manque {n}")); }
+        if !entries.iter().any(|e| !e.dir && e.rel == n) { return Err(format!("{n} is missing")); }
     }
     let mut extra: Vec<String> = at(fs::read_dir(folder), folder)?.flatten().map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| !["code", "content", "meta"].contains(&n.as_str())).collect();
     extra.sort();
     if !extra.is_empty() {
         extra.truncate(5);
-        return Err(format!("Seuls code, content et meta ont leur place dans le dossier du jeu, pas : {}", extra.join(", ")));
+        return Err(format!("Only code, content and meta belong in the game folder, not: {}", extra.join(", ")));
     }
     let app = read_xml(&folder.join("code/app.xml"))?;
-    let hex = |n: &str| tag(&app, n).and_then(|v| u64::from_str_radix(v, 16).ok()).ok_or_else(|| format!("code/app.xml n'a pas de {n} correct"));
+    let hex = |n: &str| tag(&app, n).and_then(|v| u64::from_str_radix(v, 16).ok()).ok_or_else(|| format!("code/app.xml has no valid {n}"));
     let title_id = hex("title_id")?;
     let kind = hex("app_type")?;
     if title_id >> 32 != 0x0005_0000 || kind != 0x8000_0000 {
-        return Err(format!("Le title ID {} n'est pas un jeu (00050000-xxxxxxxx, app_type 80000000). Les mises à jour, DLC et titres \
-            système ne se font pas ici : un mauvais titre système peut casser une console.", crate::dashed(title_id)));
+        return Err(format!("Title ID {} is not a game (00050000-xxxxxxxx, app_type 80000000). Updates, DLC and system titles \
+            are not made here: a wrong system title can break a console.", crate::dashed(title_id)));
     }
-    let version = u16::try_from(hex("title_version")?).map_err(|_| "code/app.xml : title_version est trop grand".to_string())?;
+    let version = u16::try_from(hex("title_version")?).map_err(|_| "code/app.xml: title_version is too large".to_string())?;
     let info = Info { title_id, version, group: hex("group_id")? as u16, system: hex("os_version")?, kind: kind as u32 };
     let meta = read_xml(&folder.join("meta/meta.xml"))?;
     if tag(&meta, "title_id").and_then(|v| u64::from_str_radix(v, 16).ok()) != Some(title_id) {
-        return Err("meta/meta.xml n'a pas le même title ID que code/app.xml".into());
+        return Err("meta/meta.xml has another title ID than code/app.xml".into());
     }
     let cos = read_xml(&folder.join("code/cos.xml"))?;
     let program = tag(&cos, "argstr").and_then(|v| v.split_whitespace().next()).unwrap_or("");
     if program.is_empty() || !folder.join("code").join(program).is_file() {
-        return Err(format!("code/cos.xml lance un programme qui n'est pas dans code : {}", if program.is_empty() { "(aucun)" } else { program }));
+        return Err(format!("code/cos.xml starts a program that is not in code: {}", if program.is_empty() { "(none)" } else { program }));
     }
-    let name = ["longname_fr", "longname_en", "longname_ja"].iter().filter_map(|n| tag(&meta, n)).find(|n| !n.is_empty()).unwrap_or("Sans nom");
+    let name = ["longname_en", "longname_fr", "longname_ja"].iter().filter_map(|n| tag(&meta, n)).find(|n| !n.is_empty()).unwrap_or("No name");
     let name = name.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
     Ok((info, name))
 }
@@ -228,12 +228,12 @@ impl Plan {
     /// Lit le dossier d'un jeu, dit ce qui ne va pas, et répartit les fichiers.
     pub fn new(folder: &Path) -> Res<Plan> {
         let folder = at(std::path::absolute(folder), folder)?;
-        if !folder.is_dir() { return Err(format!("Ce dossier n'existe pas : {}", folder.display())); }
+        if !folder.is_dir() { return Err(format!("This folder doesn't exist: {}", folder.display())); }
         let mut entries = vec![];
         walk(folder.clone(), String::new(), 0, &mut entries)?;
         let (info, name) = look(&folder, &entries)?;
         if let Some(e) = entries.iter().find(|e| e.size > LIMIT) {
-            return Err(format!("Trop gros pour un seul fichier ({:.1} Go, {:.1} au maximum) : {}", e.size as f64 / 1e9, LIMIT as f64 / 1e9, e.rel));
+            return Err(format!("Too big for one file ({:.1} GB, {:.1} at most): {}", e.size as f64 / 1e9, LIMIT as f64 / 1e9, e.rel));
         }
         let mut plan = Plan { folder, info, entries, parts: vec![Part::new(PLAIN, 0, 0, 0)], name };
         plan.divide()?;
@@ -287,12 +287,12 @@ impl Plan {
         self.give(&f, || Part::new(HASHED, group, title_id, 0x400), LIMIT);
         for &i in &files {
             let e = &mut self.entries[i];
-            let part = &mut self.parts[e.part.ok_or_else(|| format!("Pas de place pour {}", e.rel))?];
+            let part = &mut self.parts[e.part.ok_or_else(|| format!("No place for {}", e.rel))?];
             e.at = part.used;
             part.used += up(e.size, 32);
             part.files.push(i);
         }
-        if self.parts.len() > 0x100 { return Err("Trop de parties : il y a trop de fichiers dans code.".into()); }
+        if self.parts.len() > 0x100 { return Err("Too many parts: there are too many files in code.".into()); }
         Ok(())
     }
 
@@ -359,7 +359,7 @@ impl<'a> Stream<'a> {
                 n += k;
             } else if let Some((f, e, left)) = &mut self.now {
                 let k = at(f.read(&mut buf[n..]), &e.path)?;
-                if k as u64 > *left || (k == 0 && *left > 0) { return Err(format!("{} a changé pendant la lecture", e.path.display())); }
+                if k as u64 > *left || (k == 0 && *left > 0) { return Err(format!("{} changed while it was being read", e.path.display())); }
                 *left -= k as u64;
                 n += k;
                 if k == 0 { self.zeros = (up(e.size, 32) - e.size) as usize; self.now = None; }
@@ -516,7 +516,7 @@ fn make(plan: &mut Plan, out: &Path, common_key: &Key, title_key: &Key, job: &Jo
     let total = plan.total();
     job.begin(1, total);
     let need = total as f64 * 1.03 + (64u32 << 20) as f64;
-    if (at(fs4::available_space(out), out)? as f64) < need { return Err(format!("Pas assez de place sur le disque : il faut {:.1} Go", need / 1e9)); }
+    if (at(fs4::available_space(out), out)? as f64) < need { return Err(format!("Not enough space on the drive: {:.1} GB needed", need / 1e9)); }
     let aes = Aes128::new(title_key.into());
     for no in 1..plan.parts.len() { (plan.parts[no].size, plan.parts[no].hash) = write_part(plan, no, out, &aes, job)?; }
     let mut fst = plan.file_list();
@@ -541,7 +541,7 @@ pub(crate) fn inside(child: &Path, parent: &Path) -> bool {
 /// Un dossier où l'on peut écrire : il n'existe pas, ou il est vide.
 pub(crate) fn must_be_free(out: &Path) -> Res<()> {
     if out.exists() && !(out.is_dir() && at(fs::read_dir(out), out)?.next().is_none()) {
-        return Err(format!("Il y a déjà quelque chose ici, choisis un autre dossier : {}", out.display()));
+        return Err(format!("There is already something here, choose another folder: {}", out.display()));
     }
     Ok(())
 }
@@ -551,12 +551,12 @@ pub(crate) fn must_be_free(out: &Path) -> Res<()> {
 pub fn pack(folder: &Path, out: &Path, common_key: &Key, title_key: Option<Key>, job: &Job) -> Res<(u64, usize)> {
     let mut plan = Plan::new(folder)?;
     let out = at(std::path::absolute(out), out)?;
-    if inside(&out, &plan.folder) { return Err("Le paquet ne peut pas aller dans le dossier du jeu.".into()); }
+    if inside(&out, &plan.folder) { return Err("The package can't go inside the game folder.".into()); }
     must_be_free(&out)?;
     let mut busy = out.clone().into_os_string();
     busy.push(".busy");
     let busy = PathBuf::from(busy);
-    if busy.exists() { return Err(format!("Il reste un dossier d'un essai interrompu, supprime-le d'abord : {}", busy.display())); }
+    if busy.exists() { return Err(format!("A folder is left from an interrupted try, delete it first: {}", busy.display())); }
     at(fs::create_dir_all(&busy), &busy)?;
     let title_key = match title_key { Some(k) => k, None => random()? };
     let result = (|| {
@@ -573,11 +573,11 @@ pub fn pack(folder: &Path, out: &Path, common_key: &Key, title_key: Option<Key>,
 // ---------------------------------------------------------------- relecture
 
 fn need(ok: bool, what: impl std::fmt::Display) -> Res<()> {
-    if ok { Ok(()) } else { Err(format!("Le paquet n'est pas bon : {what}")) }
+    if ok { Ok(()) } else { Err(format!("The package is not right: {what}")) }
 }
 
 fn cut(b: &[u8], pos: usize, n: usize) -> Res<&[u8]> {
-    pos.checked_add(n).and_then(|end| b.get(pos..end)).ok_or_else(|| "Le paquet n'est pas bon : il est coupé".into())
+    pos.checked_add(n).and_then(|end| b.get(pos..end)).ok_or_else(|| "The package is not right: it is cut off".into())
 }
 fn be32(b: &[u8], pos: usize) -> Res<u32> { Ok(u32::from_be_bytes(cut(b, pos, 4)?.try_into().unwrap())) }
 fn be16(b: &[u8], pos: usize) -> Res<u16> { Ok(u16::from_be_bytes(cut(b, pos, 2)?.try_into().unwrap())) }
@@ -591,7 +591,7 @@ impl<'a> Plain<'a> {
     fn open(out: &Path, no: usize, row: &'a Row, aes: &'a Aes128, job: &'a Job) -> Res<Self> {
         let p = out.join(part_name(no, "app"));
         let f = at(File::open(&p), &p)?;
-        need(at(f.metadata(), &p)?.len() == row.size && (row.kind == PLAIN || row.size % BLOCK as u64 == 0), format!("taille de {no:08X}"))?;
+        need(at(f.metadata(), &p)?.len() == row.size && (row.kind == PLAIN || row.size % BLOCK as u64 == 0), format!("size of {no:08X}"))?;
         let mut h3 = vec![];
         if row.kind != PLAIN {
             let p = out.join(part_name(no, "h3"));
@@ -604,7 +604,7 @@ impl<'a> Plain<'a> {
     /// Le morceau suivant, vide à la fin.
     fn next(&mut self) -> Res<Vec<u8>> {
         let mut b = vec![0; (self.row.size - self.done).min((BATCH * BLOCK) as u64) as usize];
-        self.f.read_exact(&mut b).map_err(|e| format!("{:08X}.app : {e}", self.no))?;
+        self.f.read_exact(&mut b).map_err(|e| format!("{:08X}.app: {e}", self.no))?;
         if b.is_empty() { return Ok(b); }
         let start = self.done as usize / BLOCK;
         self.done += b.len() as u64;
@@ -613,7 +613,7 @@ impl<'a> Plain<'a> {
             decrypt(self.aes, self.iv, &mut b)?;
             self.iv = last;
             self.sha.update(&b);
-            if self.done == self.row.size { need(self.sha.finalize_reset().as_slice() == self.row.hash, format!("empreinte de {:08X}", self.no))?; }
+            if self.done == self.row.size { need(self.sha.finalize_reset().as_slice() == self.row.hash, format!("hash of {:08X}", self.no))?; }
         } else {
             let (aes, iv, no, h3) = (self.aes, self.iv, self.no, &self.h3);
             b.par_chunks_exact_mut(BLOCK).enumerate().try_for_each(|(j, b)| {
@@ -624,7 +624,7 @@ impl<'a> Plain<'a> {
                 let slot = |level: usize, n: usize| &t[level * 320 + n * 20..level * 320 + n * 20 + 20];
                 decrypt(aes, iv_of(&slot(0, i % 16)[..16]), d)?;
                 need(sha1(d) == slot(0, i % 16) && sha1(&t[..320]) == slot(1, i / 16 % 16) && sha1(&t[320..640]) == slot(2, i / 256 % 16)
-                    && h3.get(i / 4096 * 20..i / 4096 * 20 + 20) == Some(&sha1(&t[640..960])[..]), format!("{no:08X}, bloc {i}"))
+                    && h3.get(i / 4096 * 20..i / 4096 * 20 + 20) == Some(&sha1(&t[640..960])[..]), format!("{no:08X}, block {i}"))
             })?;
             // Ne garder que les données, sans les empreintes.
             let blocks = b.len() / BLOCK;
@@ -659,7 +659,7 @@ pub fn check(out: &Path, folder: Option<&Path>, common_key: &Key, job: &Job) -> 
     let rows = cut(&tmd, 0xB04, tmd.len().saturating_sub(0xB04))?;
     let count = be16(&tmd, 0x1DE)? as usize;
     need(count > 0 && id == &tmd[0x18C..0x194] && rows.len() == 0x30 * count, "title.tmd")?;
-    need(sha256(&tmd[0x204..0xB04]) == tmd[0x1E4..0x204] && sha256(rows) == tmd[0x208..0x228], "empreintes de title.tmd")?;
+    need(sha256(&tmd[0x204..0xB04]) == tmd[0x1E4..0x204] && sha256(rows) == tmd[0x208..0x228], "hashes of title.tmd")?;
     let parts: Vec<Row> = rows.chunks_exact(0x30).map(|r| Row {
         kind: u16::from_be_bytes([r[6], r[7]]), size: u64::from_be_bytes(r[8..16].try_into().unwrap()), hash: r[16..36].try_into().unwrap(),
     }).collect();
@@ -669,7 +669,7 @@ pub fn check(out: &Path, folder: Option<&Path>, common_key: &Key, job: &Job) -> 
     let mut fst = vec![];
     let mut first = Plain::open(out, 0, &parts[0], &aes, job)?;
     loop {
-        let b = first.next().map_err(|e| if e.contains("empreinte") { format!("{e}. La common key est peut-être fausse.") } else { e })?;
+        let b = first.next().map_err(|e| if e.contains("hash of") { format!("{e}. The common key may be wrong.") } else { e })?;
         if b.is_empty() { break; }
         fst.extend(b);
     }
@@ -683,19 +683,19 @@ pub fn check(out: &Path, folder: Option<&Path>, common_key: &Key, job: &Job) -> 
         let (kind, a, b, part) = (be32(row, 0)?, be32(row, 4)?, be32(row, 8)?, be16(row, 14)? as usize);
         let s = names + (kind & 0xFF_FFFF) as usize;
         let name = cut(&fst, s, fst.len().saturating_sub(s))?.split(|&c| c == 0).next().unwrap_or(&[]);
-        let name = std::str::from_utf8(name).map_err(|_| "Le paquet n'est pas bon : nom d'un fichier")?;
+        let name = std::str::from_utf8(name).map_err(|_| "The package is not right: name of a file")?;
         while open.len() > 1 && open.last().unwrap().0 <= i { open.pop(); }
         let up = &open.last().unwrap().1;
         let path = if up.is_empty() { name.to_string() } else { format!("{up}/{name}") };
         if kind >> 24 & 1 == 1 { open.push((b as usize, path)); }
-        else { need(part > 0 && part < count, "la liste des fichiers")?; found.entry(part).or_default().push(((a as u64) << 5, b as u64, path)); }
+        else { need(part > 0 && part < count, "the list of files")?; found.entry(part).or_default().push(((a as u64) << 5, b as u64, path)); }
     }
     let list: Vec<(String, u64)> = { let mut l: Vec<_> = found.values().flatten().map(|(_, s, p)| (p.clone(), *s)).collect(); l.sort(); l };
     if let Some(folder) = folder {
         let mut real = vec![];
         walk(folder.into(), String::new(), 0, &mut real)?;
         let real: BTreeSet<&str> = real.iter().filter(|e| !e.dir).map(|e| e.rel.as_str()).collect();
-        need(real == list.iter().map(|(p, _)| p.as_str()).collect(), "la liste des fichiers n'est pas celle du dossier")?;
+        need(real == list.iter().map(|(p, _)| p.as_str()).collect(), "the list of files is not the folder's")?;
     }
     for no in 1..count {
         let mut data = Plain::open(out, no, &parts[no], &aes, job)?;
@@ -707,7 +707,7 @@ pub fn check(out: &Path, folder: Option<&Path>, common_key: &Key, job: &Job) -> 
                 Some(d) => {
                     let p = d.join(&rel);
                     let f = at(File::open(&p), &p)?;
-                    need(at(f.metadata(), &p)?.len() == size, format!("taille de {rel}"))?;
+                    need(at(f.metadata(), &p)?.len() == size, format!("size of {rel}"))?;
                     Some(f)
                 }
                 None => None,
@@ -716,16 +716,16 @@ pub fn check(out: &Path, folder: Option<&Path>, common_key: &Key, job: &Job) -> 
                 if pos >= start + buf.len() as u64 {
                     start += buf.len() as u64;
                     buf = data.next()?;
-                    need(!buf.is_empty(), format!("{rel} est coupé"))?;
+                    need(!buf.is_empty(), format!("{rel} is cut off"))?;
                     continue;
                 }
-                need(pos >= start, format!("{rel} est mal placé"))?;
+                need(pos >= start, format!("{rel} is misplaced"))?;
                 let from = (pos - start) as usize;
                 let piece = &buf[from..from + size.min((buf.len() - from) as u64) as usize];
                 if let Some(f) = &mut original {
                     let mut real = vec![0; piece.len()];
-                    f.read_exact(&mut real).map_err(|e| format!("{rel} : {e}"))?;
-                    need(real == piece, format!("{rel} est différent"))?;
+                    f.read_exact(&mut real).map_err(|e| format!("{rel}: {e}"))?;
+                    need(real == piece, format!("{rel} is different"))?;
                 }
                 pos += piece.len() as u64;
                 size -= piece.len() as u64;

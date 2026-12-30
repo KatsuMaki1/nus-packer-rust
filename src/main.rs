@@ -91,18 +91,18 @@ fn notice(ui: &mut Ui, color: Color32, title: &str, text: &str, add: impl FnOnce
 
 fn size(n: u64) -> String {
     match n {
-        0..=999 => format!("{n} o"),
-        1_000..=999_999 => format!("{:.0} Ko", n as f64 / 1e3),
-        1_000_000..=999_999_999 => format!("{:.1} Mo", n as f64 / 1e6),
-        _ => format!("{:.2} Go", n as f64 / 1e9),
-    }.replace('.', ",")
+        0..=999 => format!("{n} B"),
+        1_000..=999_999 => format!("{:.0} KB", n as f64 / 1e3),
+        1_000_000..=999_999_999 => format!("{:.1} MB", n as f64 / 1e6),
+        _ => format!("{:.2} GB", n as f64 / 1e9),
+    }
 }
 
 fn count(n: usize, one: &str) -> String { format!("{n} {one}{}", if n > 1 { "s" } else { "" }) }
 
 #[derive(Clone, Copy)]
 enum Pick { None, Folder, File(&'static str, &'static [&'static str]) }
-const PICTURE: Pick = Pick::File("Images", &["png", "jpg", "jpeg", "bmp", "webp", "tga"]);
+const PICTURE: Pick = Pick::File("Pictures", &["png", "jpg", "jpeg", "bmp", "webp", "tga"]);
 const LABEL: f32 = 132.0;
 
 /// Une ligne du formulaire : nom, valeur, bouton pour choisir, et dessous une aide ou ce qui ne va pas.
@@ -112,10 +112,10 @@ fn field(ui: &mut Ui, label: &str, value: &mut String, pick: Pick, hint: &str, b
         let button = if matches!(pick, Pick::None) { 0.0 } else { 88.0 };
         let edit = egui::TextEdit::singleline(value).desired_width(ui.available_width() - button - 18.0).margin(Margin::symmetric(8.0, 6.0));
         ui.add(edit).labelled_by(l.id);
-        if button > 0.0 && ui.add_sized([80.0, 30.0], egui::Button::new("Choisir")).on_hover_text(format!("Choisir : {label}")).clicked() {
+        if button > 0.0 && ui.add_sized([80.0, 30.0], egui::Button::new("Choose")).on_hover_text(format!("Choose: {label}")).clicked() {
             let mut d = rfd::FileDialog::new();
             if let Some(dir) = Path::new(&clean(value)).ancestors().find(|a| a.is_dir()) { d = d.set_directory(dir); }
-            let got = match pick { Pick::File(n, ext) => d.add_filter(n, ext).add_filter("Tous les fichiers", &["*"]).pick_file(), _ => d.pick_folder() };
+            let got = match pick { Pick::File(n, ext) => d.add_filter(n, ext).add_filter("All files", &["*"]).pick_file(), _ => d.pick_folder() };
             if let Some(f) = got { *value = f.display().to_string(); }
         }
     });
@@ -171,7 +171,7 @@ fn spawn<T: Send + 'static>(ctx: &egui::Context, f: impl FnOnce() -> Res<T> + Se
     let (tx, rx) = mpsc::channel();
     let ctx = ctx.clone();
     std::thread::spawn(move || {
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("Erreur interne du programme.".into()));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err("Internal program error.".into()));
         let _ = tx.send(r);
         ctx.request_repaint();
     });
@@ -239,7 +239,7 @@ fn sort(path: &Path) -> Drop {
 
 fn folder_size(p: &Path) -> Res<(usize, u64)> {
     let (mut n, mut total) = (0, 0);
-    for e in std::fs::read_dir(p).map_err(|_| "Ce dossier n'existe pas ou ne se lit pas.".to_string())?.flatten() {
+    for e in std::fs::read_dir(p).map_err(|_| "This folder doesn't exist or can't be read.".to_string())?.flatten() {
         let m = std::fs::metadata(e.path()).map_err(|e| e.to_string())?;
         let (a, b) = if m.is_dir() { folder_size(&e.path())? } else { (1, m.len()) };
         n += a;
@@ -276,7 +276,7 @@ impl App {
             Drop::Logo => f.logo = path,
             Drop::Screen if f.tv.is_empty() => f.tv = path,
             Drop::Screen => f.gamepad = path,
-            Drop::Unknown => { self.results[self.page as usize] = Some(Err(format!("Je ne sais pas quoi faire de ce fichier : {path}"))); return; }
+            Drop::Unknown => { self.results[self.page as usize] = Some(Err(format!("I don't know what to do with this file: {path}"))); return; }
         }
         self.page = Page::New;
     }
@@ -360,49 +360,49 @@ impl App {
         let p = pal(ui);
         let id = newgame::title_id_of(&self.form.name, Some(&self.form.id));
         let id_text = match &id {
-            Ok(_) if self.form.name.trim().is_empty() && self.form.id.trim().is_empty() => "Vide : fait à partir du nom. Le même nom donne toujours le même numéro.".into(),
-            Ok(t) => format!("Sera {}", dashed(u64::from_str_radix(t, 16).unwrap())),
+            Ok(_) if self.form.name.trim().is_empty() && self.form.id.trim().is_empty() => "Empty: made from the name. The same name always gives the same number.".into(),
+            Ok(t) => format!("Will be {}", dashed(u64::from_str_radix(t, 16).unwrap())),
             Err(e) => e.clone(),
         };
         let f = &mut self.form;
         card(ui, |ui| {
-            field(ui, "Nom *", &mut f.name, Pick::None, "", None);
-            field(ui, "Créateur", &mut f.by, Pick::None, "Vide : Homebrew", None);
+            field(ui, "Name *", &mut f.name, Pick::None, "", None);
+            field(ui, "Maker", &mut f.by, Pick::None, "Empty: Homebrew", None);
             field(ui, "Title ID", &mut f.id, Pick::None, &id_text, id.as_ref().err().map(String::as_str));
         });
         card(ui, |ui| {
-            let code = self.code.ok().map(|n| format!("Programme Wii U, {} de code", size(*n)));
-            field(ui, "Programme *", &mut f.rpx, Pick::File("Programme Wii U", &["rpx"]), code.as_deref().unwrap_or("Le fichier .rpx du jeu"), self.code.err());
-            let files = self.content.ok().map(|(n, s)| format!("{}, {}", count(*n, "fichier"), size(*s)));
-            field(ui, "Fichiers du jeu", &mut f.content, Pick::Folder, files.as_deref().unwrap_or("Ce que le jeu lit dans /vol/content/. Peut rester vide."), self.content.err());
+            let code = self.code.ok().map(|n| format!("Wii U program, {} of code", size(*n)));
+            field(ui, "Program *", &mut f.rpx, Pick::File("Wii U program", &["rpx"]), code.as_deref().unwrap_or("The game's .rpx file"), self.code.err());
+            let files = self.content.ok().map(|(n, s)| format!("{}, {}", count(*n, "file"), size(*s)));
+            field(ui, "Game files", &mut f.content, Pick::Folder, files.as_deref().unwrap_or("What the game reads in /vol/content/. Can stay empty."), self.content.err());
         });
         card(ui, |ui| {
-            field(ui, "Icône", &mut f.icon, PICTURE, "Carrée, 128 x 128 ou plus", self.pics[0].err());
-            field(ui, "Image TV", &mut f.tv, PICTURE, "1280 x 720, pendant le démarrage", self.pics[1].err());
+            field(ui, "Icon", &mut f.icon, PICTURE, "Square, 128 x 128 or more", self.pics[0].err());
+            field(ui, "TV picture", &mut f.tv, PICTURE, "1280 x 720, while starting", self.pics[1].err());
             let bad = if clean(&f.gamepad).is_empty() { None } else { self.pics[2].err() };
-            field(ui, "Image GamePad", &mut f.gamepad, PICTURE, "Vide : l'image TV", bad);
-            field(ui, "Logo", &mut f.logo, PICTURE, "Petit, 170 x 42, fond transparent", self.pics[3].err());
-            let sound = self.sound.ok().map(|s| format!("{s:.1} secondes").replace('.', ","));
-            field(ui, "Son", &mut f.sound, Pick::File("Son", &["wav", "btsnd"]), sound.as_deref().unwrap_or("WAV 48000 Hz, stéréo, 16 bits. Les 6 premières secondes."), self.sound.err());
+            field(ui, "GamePad picture", &mut f.gamepad, PICTURE, "Empty: the TV picture", bad);
+            field(ui, "Logo", &mut f.logo, PICTURE, "Small, 170 x 42, transparent background", self.pics[3].err());
+            let sound = self.sound.ok().map(|s| format!("{s:.1} seconds"));
+            field(ui, "Sound", &mut f.sound, Pick::File("Sound", &["wav", "btsnd"]), sound.as_deref().unwrap_or("WAV 48000 Hz, stereo, 16 bits. The first 6 seconds."), self.sound.err());
         });
         let mut go = None;
         card(ui, |ui| {
             let out = some(&f.place).filter(|_| !f.name.trim().is_empty()).map(|d| Path::new(&d).join(safe_name(&f.name)).display().to_string());
-            field(ui, "Où le mettre *", &mut f.place, Pick::Folder, out.as_deref().unwrap_or("Un dossier au nom du jeu sera créé dedans."), None);
+            field(ui, "Where to put it *", &mut f.place, Pick::Folder, out.as_deref().unwrap_or("A folder with the game's name will be made in it."), None);
             let mut missing = vec![];
-            if f.name.trim().is_empty() { missing.push("le nom"); }
-            if self.code.ok().is_none() { missing.push("le programme"); }
-            if out.is_none() && !missing.contains(&"le nom") { missing.push("où le mettre"); }
-            if id.is_err() { missing.push("un title ID correct"); }
+            if f.name.trim().is_empty() { missing.push("the name"); }
+            if self.code.ok().is_none() { missing.push("the program"); }
+            if out.is_none() && !missing.contains(&"the name") { missing.push("where to put it"); }
+            if id.is_err() { missing.push("a valid title ID"); }
             ui.horizontal(|ui| {
                 ui.add_space(LABEL + 8.0);
-                if primary(ui, "Créer le dossier", missing.is_empty() && self.run.is_none()) {
+                if primary(ui, "Make the folder", missing.is_empty() && self.run.is_none()) {
                     let path = |s: &str| some(s).map(PathBuf::from);
                     let game = NewGame { name: f.name.clone(), publisher: f.by.clone(), rpx: clean(&f.rpx).into(), content: path(&f.content), icon: path(&f.icon), tv: path(&f.tv),
                         gamepad: path(&f.gamepad), logo: path(&f.logo), sound: path(&f.sound), title_id: some(&f.id) };
                     go = out.clone().map(|o| (game, PathBuf::from(o)));
                 }
-                if !missing.is_empty() { small(ui, format!("Il manque {}", missing.join(", ")), p.muted); }
+                if !missing.is_empty() { small(ui, format!("Still needed: {}", missing.join(", ")), p.muted); }
             });
         });
         if let Some((game, out)) = go { self.start(ui.ctx(), move |_| game.make(&out).map(|t| Done::Made(out, t))); }
@@ -426,17 +426,17 @@ impl App {
                 ui.vertical(|ui| {
                     ui.add_space(14.0);
                     let name = self.form.name.trim();
-                    ui.add(egui::Label::new(strong(if name.is_empty() { "Nom du jeu" } else { name }, 17.0)).wrap());
+                    ui.add(egui::Label::new(strong(if name.is_empty() { "Game name" } else { name }, 17.0)).wrap());
                     small(ui, some(&self.form.by).unwrap_or("Homebrew".into()), p.muted);
                 });
             });
             ui.add_space(10.0);
-            for (i, title, ratio, width) in [(1, "Télé", 720.0 / 1280.0, 1.0), (2, "GamePad", 480.0 / 854.0, 0.72), (3, "Logo", 42.0 / 170.0, 0.72)] {
+            for (i, title, ratio, width) in [(1, "TV", 720.0 / 1280.0, 1.0), (2, "GamePad", 480.0 / 854.0, 0.72), (3, "Logo", 42.0 / 170.0, 0.72)] {
                 small(ui, title, p.muted);
                 show(ui, i, vec2(w * width, w * width * ratio), 4.0);
                 ui.add_space(6.0);
             }
-            small(ui, "Exactement ce que la console affichera.", p.muted);
+            small(ui, "Exactly what the console will show.", p.muted);
         });
     }
 
@@ -447,21 +447,21 @@ impl App {
         ui.horizontal(|ui| {
             let l = ui.allocate_ui_with_layout(vec2(LABEL, 30.0), Layout::left_to_right(Align::Center), |ui| { ui.set_min_width(LABEL); ui.label("Common key *") }).inner;
             ui.add(egui::TextEdit::singleline(&mut self.key).password(!self.show_key).desired_width(ui.available_width() - 194.0).margin(Margin::symmetric(8.0, 6.0))).labelled_by(l.id);
-            if ui.add_sized([80.0, 30.0], egui::Button::new(if self.show_key { "Cacher" } else { "Montrer" })).clicked() { self.show_key ^= true; }
-            if ui.add_sized([80.0, 30.0], egui::Button::new("Fichier")).on_hover_text("Lire la clé dans un fichier texte").clicked() {
+            if ui.add_sized([80.0, 30.0], egui::Button::new(if self.show_key { "Hide" } else { "Show" })).clicked() { self.show_key ^= true; }
+            if ui.add_sized([80.0, 30.0], egui::Button::new("File")).on_hover_text("Read the key from a text file").clicked() {
                 if let Some(f) = rfd::FileDialog::new().pick_file() {
                     match std::fs::read_to_string(&f) {
                         Ok(t) if t.len() < 200 => self.key = t.trim().into(),
-                        _ => self.results[self.page as usize] = Some(Err("Ce fichier ne contient pas une common key en texte.".into())),
+                        _ => self.results[self.page as usize] = Some(Err("This file doesn't contain a common key as text.".into())),
                     }
                 }
             }
         });
         let n = self.key.chars().filter(|c| !c.is_whitespace()).count();
         match pack::key_of(&self.key) {
-            Ok(_) => under(ui, "32 caractères. Elle n'est jamais enregistrée.", p.good),
-            Err(_) if n == 0 => under(ui, "Celle de ta Wii U, 32 caractères. Elle n'est jamais enregistrée.", p.muted),
-            Err(_) => under(ui, &format!("Il faut 32 caractères, 0-9 et A-F ({n} pour l'instant)."), p.bad),
+            Ok(_) => under(ui, "32 characters. It is never saved.", p.good),
+            Err(_) if n == 0 => under(ui, "Your Wii U's, 32 characters. It is never saved.", p.muted),
+            Err(_) => under(ui, &format!("It needs 32 characters, 0-9 and A-F ({n} so far)."), p.bad),
         }
     }
 
@@ -471,34 +471,34 @@ impl App {
         self.plan.poll(ui.ctx(), &clean(&self.folder), |f| Plan::new(Path::new(f)));
         self.result(ui, Page::Pack);
         card(ui, |ui| {
-            let ok = self.plan.ok().map(|n| format!("{}, {}, {}", count(n.file_count(), "fichier"), size(n.total()), count(n.parts.len(), "partie")));
-            let hint = if self.plan.rx.is_some() { "Lecture du dossier..." } else { ok.as_deref().unwrap_or("Avec code, content et meta dedans") };
-            field(ui, "Dossier du jeu *", &mut self.folder, Pick::Folder, hint, self.plan.err());
+            let ok = self.plan.ok().map(|n| format!("{}, {}, {}", count(n.file_count(), "file"), size(n.total()), count(n.parts.len(), "part")));
+            let hint = if self.plan.rx.is_some() { "Reading the folder..." } else { ok.as_deref().unwrap_or("With code, content and meta in it") };
+            field(ui, "Game folder *", &mut self.folder, Pick::Folder, hint, self.plan.err());
             let out = self.out();
-            field(ui, "Où le mettre *", &mut self.place, Pick::Folder, &out.as_ref().map_or("Par exemple le dossier install de ta carte SD".into(), |o| o.display().to_string()), None);
+            field(ui, "Where to put it *", &mut self.place, Pick::Folder, &out.as_ref().map_or("For example the install folder of your SD card".into(), |o| o.display().to_string()), None);
             self.key_field(ui);
             let danger = self.plan.ok().and_then(|n| warning(n.info.title_id));
             if let Some(w) = &danger {
                 under(ui, w, p.warn);
-                ui.horizontal(|ui| { ui.add_space(LABEL + 8.0); ui.checkbox(&mut self.accept, "Emballer quand même"); });
+                ui.horizontal(|ui| { ui.add_space(LABEL + 8.0); ui.checkbox(&mut self.accept, "Pack it anyway"); });
             }
             let mut missing = vec![];
-            if self.plan.ok().is_none() { missing.push("un dossier de jeu correct"); }
-            if clean(&self.place).is_empty() { missing.push("où le mettre"); }
+            if self.plan.ok().is_none() { missing.push("a valid game folder"); }
+            if clean(&self.place).is_empty() { missing.push("where to put it"); }
             let key = pack::key_of(&self.key);
-            if key.is_err() { missing.push("la common key"); }
-            if danger.is_some() && !self.accept { missing.push("ton accord sur le title ID"); }
+            if key.is_err() { missing.push("the common key"); }
+            if danger.is_some() && !self.accept { missing.push("your OK about the title ID"); }
             ui.horizontal(|ui| {
                 ui.add_space(LABEL + 8.0);
-                if primary(ui, "Emballer", missing.is_empty() && self.run.is_none()) {
+                if primary(ui, "Pack", missing.is_empty() && self.run.is_none()) {
                     let (folder, out, key) = (PathBuf::from(clean(&self.folder)), out.unwrap(), key.unwrap());
                     self.start(ui.ctx(), move |job| {
                         let t = Instant::now();
                         pack::pack(&folder, &out, &key, None, job).map(|(size, files)| Done::Packed(out, size, files, t.elapsed()))
                     });
                 }
-                if ui.add_enabled(self.plan.value.is_some(), egui::Button::new("Relire le dossier").min_size(vec2(0.0, 38.0))).clicked() { self.plan = Lazy::default(); self.plan_icon = None; }
-                if !missing.is_empty() { small(ui, format!("Il manque {}", missing.join(", ")), p.muted); }
+                if ui.add_enabled(self.plan.value.is_some(), egui::Button::new("Read the folder again").min_size(vec2(0.0, 38.0))).clicked() { self.plan = Lazy::default(); self.plan_icon = None; }
+                if !missing.is_empty() { small(ui, format!("Still needed: {}", missing.join(", ")), p.muted); }
             });
         });
         if self.folder != before { self.accept = false; self.results[1] = None; }
@@ -544,8 +544,8 @@ impl App {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for (i, x) in plan.parts.iter().enumerate() {
                             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, 30.0), Sense::click());
-                            let what = match x.files.len() { 0 if i == 0 => "Liste des fichiers".into(), 0 => "Vide".into(), 1 => plan.entries[x.files[0]].rel.clone(), n => count(n, "fichier") };
-                            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, self.part == i, format!("Partie {i:02X}, {what}")));
+                            let what = match x.files.len() { 0 if i == 0 => "List of files".into(), 0 => "Empty".into(), 1 => plan.entries[x.files[0]].rel.clone(), n => count(n, "file") };
+                            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, self.part == i, format!("Part {i:02X}, {what}")));
                             if resp.clicked() { self.part = i; }
                             if self.part == i { ui.painter().rect_filled(r, 5.0, p.accent.gamma_multiply(0.16)); }
                             else if resp.hovered() { ui.painter().rect_filled(r, 5.0, p.input); }
@@ -565,8 +565,8 @@ impl App {
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width());
                     let x = &plan.parts[self.part];
-                    if self.part == 0 { small(ui, "La partie 00 dit à la console où se trouve chaque fichier. Choisis une autre partie pour voir ce qu'elle contient.", p.muted); return; }
-                    small(ui, if x.hashed() { "Partie avec une empreinte par bloc de 64 Ko" } else { "Partie simple, une seule empreinte" }, p.muted);
+                    if self.part == 0 { small(ui, "Part 00 tells the console where each file is. Choose another part to see what it contains.", p.muted); return; }
+                    small(ui, if x.hashed() { "Part with one hash per 64 KB block" } else { "Plain part, a single hash" }, p.muted);
                     file_rows(ui, "files", height - 24.0, x.files.len(), |i| { let e = &plan.entries[x.files[i]]; (&e.rel, e.size) });
                 });
             });
@@ -579,30 +579,30 @@ impl App {
         let p = pal(ui);
         card(ui, |ui| {
             let there = clean(&self.package).is_empty() || Path::new(&clean(&self.package)).join("title.tmd").is_file();
-            field(ui, "Paquet *", &mut self.package, Pick::Folder, "Le dossier avec title.tmd et les fichiers .app", (!there).then_some("Il n'y a pas de title.tmd dans ce dossier."));
-            field(ui, "Dossier du jeu", &mut self.original, Pick::Folder, "Pour comparer chaque fichier à l'original. Vide : contrôle des empreintes seulement.", None);
+            field(ui, "Package *", &mut self.package, Pick::Folder, "The folder with title.tmd and the .app files", (!there).then_some("There is no title.tmd in this folder."));
+            field(ui, "Game folder", &mut self.original, Pick::Folder, "To compare each file with the original. Empty: only the hashes are checked.", None);
             self.key_field(ui);
             let key = pack::key_of(&self.key);
             let mut missing = vec![];
-            if !there || clean(&self.package).is_empty() { missing.push("un paquet"); }
-            if key.is_err() { missing.push("la common key"); }
+            if !there || clean(&self.package).is_empty() { missing.push("a package"); }
+            if key.is_err() { missing.push("the common key"); }
             ui.horizontal(|ui| {
                 ui.add_space(LABEL + 8.0);
-                if primary(ui, "Vérifier", missing.is_empty() && self.run.is_none()) {
+                if primary(ui, "Verify", missing.is_empty() && self.run.is_none()) {
                     let (package, original, key) = (PathBuf::from(clean(&self.package)), some(&self.original).map(PathBuf::from), key.unwrap());
                     self.filter.clear();
                     self.start(ui.ctx(), move |job| pack::check(&package, original.as_deref(), &key, job).map(Done::Checked));
                 }
-                if !missing.is_empty() { small(ui, format!("Il manque {}", missing.join(", ")), p.muted); }
+                if !missing.is_empty() { small(ui, format!("Still needed: {}", missing.join(", ")), p.muted); }
             });
         });
         self.result(ui, Page::Check);
         if let Some(Ok(Done::Checked(r))) = &self.results[2] {
             card(ui, |ui| {
-                field(ui, "Chercher", &mut self.filter, Pick::None, "", None);
+                field(ui, "Search", &mut self.filter, Pick::None, "", None);
                 let want = self.filter.to_lowercase();
                 let list: Vec<_> = r.list.iter().filter(|f| want.is_empty() || f.0.to_lowercase().contains(&want)).collect();
-                if list.is_empty() { small(ui, "Aucun fichier avec ce nom.", p.muted); }
+                if list.is_empty() { small(ui, "No file with this name.", p.muted); }
                 file_rows(ui, "checked", ui.available_height().max(260.0), list.len(), |i| (&list[i].0, list[i].1));
             });
         }
@@ -615,16 +615,16 @@ impl App {
         let (mut close, top) = (false, ui.cursor().min);
         match &self.results[page as usize] {
             None => return,
-            Some(Err(e)) => notice(ui, p.bad, if e == "Arrêté." { "Arrêté" } else { "Ça n'a pas marché" }, if e == "Arrêté." { "Rien n'a été gardé." } else { e }, |ui| close = ui.button("Fermer").clicked()),
-            Some(Ok(Done::Made(out, t))) => notice(ui, p.good, "Le dossier du jeu est prêt", &format!("Title ID {}. Tu peux encore changer des choses dedans, puis l'emballer ici.", dashed(*t)), |ui| {
-                ui.horizontal(|ui| { if ui.button("Ouvrir le dossier").clicked() { reveal(out); } close = ui.button("Fermer").clicked(); });
+            Some(Err(e)) => notice(ui, p.bad, if e == "Stopped." { "Stopped" } else { "It didn't work" }, if e == "Stopped." { "Nothing was kept." } else { e }, |ui| close = ui.button("Close").clicked()),
+            Some(Ok(Done::Made(out, t))) => notice(ui, p.good, "The game folder is ready", &format!("Title ID {}. You can still change things in it, then pack it here.", dashed(*t)), |ui| {
+                ui.horizontal(|ui| { if ui.button("Open the folder").clicked() { reveal(out); } close = ui.button("Close").clicked(); });
             }),
-            Some(Ok(Done::Packed(out, bytes, files, time))) => notice(ui, p.good, "Paquet fait et vérifié",
-                &format!("{}, {} en {} s.\nCopie ce dossier dans sd:/install/ puis installe-le avec WUP Installer GX2 :\n{}", count(*files, "fichier"), size(*bytes), format!("{:.1}", time.as_secs_f32()).replace('.', ","), out.display()), |ui| {
-                ui.horizontal(|ui| { if ui.button("Ouvrir le paquet").clicked() { reveal(out); } close = ui.button("Fermer").clicked(); });
+            Some(Ok(Done::Packed(out, bytes, files, time))) => notice(ui, p.good, "Package made and verified",
+                &format!("{}, {} in {} s.\nCopy this folder to sd:/install/, then install it with WUP Installer GX2:\n{}", count(*files, "file"), size(*bytes), format!("{:.1}", time.as_secs_f32()), out.display()), |ui| {
+                ui.horizontal(|ui| { if ui.button("Open the package").clicked() { reveal(out); } close = ui.button("Close").clicked(); });
             }),
-            Some(Ok(Done::Checked(r))) => notice(ui, p.good, "Le paquet est bon",
-                &format!("{}, version {}. {}, {}, {}.", dashed(r.title_id), r.version, count(r.files, "fichier"), count(r.parts, "partie"), size(r.size)), |_| {}),
+            Some(Ok(Done::Checked(r))) => notice(ui, p.good, "The package is right",
+                &format!("{}, version {}. {}, {}, {}.", dashed(r.title_id), r.version, count(r.files, "file"), count(r.parts, "part"), size(r.size)), |_| {}),
         }
         if std::mem::take(&mut self.fresh) { ui.scroll_to_rect(egui::Rect::from_min_max(top, ui.min_rect().max), None); }
         if close { self.results[page as usize] = None; }
@@ -640,12 +640,12 @@ impl App {
             let stopping = run.job.cancel.load(Relaxed);
             ui.horizontal(|ui| {
                 let what = match (run.page, phase) {
-                    _ if stopping => "Arrêt en cours",
-                    (Page::New, _) => "Création du dossier",
-                    (Page::Pack, 1) => "Étape 1 sur 2 : chiffrement",
-                    (Page::Pack, 2) => "Étape 2 sur 2 : relecture et comparaison",
-                    (Page::Check, 2) => "Relecture du paquet",
-                    _ => "Préparation",
+                    _ if stopping => "Stopping",
+                    (Page::New, _) => "Making the folder",
+                    (Page::Pack, 1) => "Step 1 of 2: encrypting",
+                    (Page::Pack, 2) => "Step 2 of 2: reading back and comparing",
+                    (Page::Check, 2) => "Reading the package",
+                    _ => "Getting ready",
                 };
                 ui.label(strong(what, 14.0));
                 let (done, total, t) = (run.job.done.load(Relaxed), run.job.total.load(Relaxed), run.phase.1.elapsed().as_secs_f64());
@@ -653,10 +653,10 @@ impl App {
                     let speed = done as f64 / t;
                     let left = (total.saturating_sub(done) as f64 / speed).ceil() as u64;
                     let left = if left >= 60 { format!("{} min {:02} s", left / 60, left % 60) } else { format!("{left} s") };
-                    small(ui, format!("{} sur {}, {}/s, encore {left} pour cette étape", size(done.min(total)), size(total), size(speed as u64)), p.muted);
+                    small(ui, format!("{} of {}, {}/s, {left} left for this step", size(done.min(total)), size(total), size(speed as u64)), p.muted);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if run.page != Page::New && ui.add_enabled(!stopping, egui::Button::new("Arrêter")).clicked() { run.job.cancel.store(true, Relaxed); }
+                    if run.page != Page::New && ui.add_enabled(!stopping, egui::Button::new("Stop")).clicked() { run.job.cancel.store(true, Relaxed); }
                     small(ui, format!("{} s", run.start.elapsed().as_secs()), p.muted);
                 });
             });
@@ -670,7 +670,7 @@ impl App {
             let p = pal(ui);
             ui.horizontal(|ui| { ui.add_space(8.0); ui.label(strong("NUS Packer", 20.0)); });
             ui.add_space(18.0);
-            for (page, t) in [(Page::New, "Nouveau jeu"), (Page::Pack, "Emballer"), (Page::Check, "Vérifier")] {
+            for (page, t) in [(Page::New, "New game"), (Page::Pack, "Pack"), (Page::Check, "Verify")] {
                 let on = self.page == page;
                 let text = if on { strong(t, 15.0).color(p.accent) } else { RichText::new(t).size(15.0) };
                 let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
@@ -683,11 +683,11 @@ impl App {
             }
             ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                 let dark = ui.visuals().dark_mode;
-                if ui.add_sized([ui.available_width(), 32.0], egui::Button::new(if dark { "Thème clair" } else { "Thème sombre" })).clicked() {
+                if ui.add_sized([ui.available_width(), 32.0], egui::Button::new(if dark { "Light theme" } else { "Dark theme" })).clicked() {
                     ctx.set_theme(if dark { egui::Theme::Light } else { egui::Theme::Dark });
                 }
                 ui.add_space(8.0);
-                small(ui, "Pour tes propres jeux et homebrews. La console doit avoir un custom firmware, comme Aroma.", p.muted);
+                small(ui, "For your own games and homebrew. The console needs custom firmware, such as Aroma.", p.muted);
             });
         });
     }
@@ -701,11 +701,11 @@ impl App {
             let Some(run) = &self.run else { ctx.send_viewport_cmd(egui::ViewportCommand::Close); return };
             let can_stop = run.page != Page::New;
             let mut stay = false;
-            egui::Window::new("Un travail est en cours").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
-                ui.label(if can_stop { "La fenêtre se fermera quand ce sera fini. Si tu arrêtes maintenant, le paquet commencé est supprimé." } else { "La fenêtre se fermera quand le dossier sera fait." });
+            egui::Window::new("A job is running").collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+                ui.label(if can_stop { "The window will close when it's done. If you stop now, the unfinished package is deleted." } else { "The window will close when the folder is made." });
                 ui.horizontal(|ui| {
-                    if can_stop && ui.button("Arrêter et fermer").clicked() { run.job.cancel.store(true, Relaxed); }
-                    stay = ui.button("Garder ouvert").clicked();
+                    if can_stop && ui.button("Stop and close").clicked() { run.job.cancel.store(true, Relaxed); }
+                    stay = ui.button("Keep open").clicked();
                 });
             });
             if stay { self.closing = false; }
@@ -717,7 +717,7 @@ impl App {
             let r = ctx.screen_rect();
             paint.rect_filled(r, 0.0, p.back.gamma_multiply(0.92));
             paint.rect_stroke(r.shrink(16.0), 12.0, Stroke::new(2.0_f32, p.accent));
-            paint.text(r.center(), Align2::CENTER_CENTER, "Lâche ici, chaque fichier va dans la bonne case", FontId::new(22.0, semi()), p.ink);
+            paint.text(r.center(), Align2::CENTER_CENTER, "Drop here, each file goes to the right field", FontId::new(22.0, semi()), p.ink);
         }
     }
 }
@@ -747,9 +747,9 @@ impl eframe::App for App {
                 ui.set_width(ui.available_width() - 14.0);
                 ui.spacing_mut().item_spacing.y = 10.0;
                 let (title, sub) = match self.page {
-                    Page::New => ("Nouveau jeu", "Fabrique le dossier du jeu à partir de son programme. Tu peux déposer tous tes fichiers d'un coup sur la fenêtre."),
-                    Page::Pack => ("Emballer", "Transforme le dossier du jeu en paquet installable, puis le relit pour le comparer à tes fichiers."),
-                    Page::Check => ("Vérifier", "Relit un paquet comme le fait la console et contrôle chaque empreinte."),
+                    Page::New => ("New game", "Makes the game folder from its program. You can drop all your files on the window at once."),
+                    Page::Pack => ("Pack", "Turns the game folder into an installable package, then reads it back to compare it with your files."),
+                    Page::Check => ("Verify", "Reads a package like the console does and checks every hash."),
                 };
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
@@ -764,7 +764,7 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result {
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("icône");
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("icon");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1120.0, 800.0]).with_min_inner_size([760.0, 520.0]).with_icon(icon),
         ..Default::default()
